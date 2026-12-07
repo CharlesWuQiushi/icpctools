@@ -413,32 +413,29 @@ public class BalloonUtility {
 		selectionLabel.setText(sb.toString());
 	}
 
-	protected void print(Balloon b) {
-		if (printerData == null)
-			return;
+    private final java.util.Set<Integer> pendingPrints = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
 
-		try {
-			javax.swing.SwingUtilities.invokeLater(() -> {
-				try {
-					balloonPrinter.print(bc, b, messages);
-				} catch (Exception e) {
-					ErrorHandler.error("Error printing balloon", e);
-				}
-			});
-			if (!b.isPrinted()) {
-				b.setPrinted(true);
-				bc.save();
-			}
-			balloonTable.getDisplay().asyncExec(new Runnable() {
-				@Override
-				public void run() {
-					updateBalloon(b);
-				}
-			});
-		} catch (Exception e) {
-			ErrorHandler.error("Error printing balloon", e);
-		}
-	}
+    protected void print(Balloon b) {
+        if (printerData == null || !pendingPrints.add(b.getId())) return;
+        final PrinterData selectedPrinter = printerData;
+        final org.eclipse.swt.widgets.Display display = balloonTable.getDisplay();
+        javax.swing.SwingUtilities.invokeLater(() -> {
+            Exception failure = null;
+            try { balloonPrinter.print(selectedPrinter, bc, b, messages); }
+            catch (Exception e) { failure = e; }
+            final Exception result = failure;
+            display.asyncExec(() -> {
+                pendingPrints.remove(b.getId());
+                if (result != null) {
+                    ErrorHandler.error("Error submitting balloon print job", result);
+                    return;
+                }
+                b.setPrinted(true);
+                bc.save();
+                if (!balloonTable.isDisposed()) updateBalloon(b);
+            });
+        });
+    }
 
 	protected boolean isRunFromGroup(Balloon b) {
 		if (filter == null)
@@ -1340,7 +1337,7 @@ public class BalloonUtility {
 
 				javax.swing.SwingUtilities.invokeLater(() -> {
 					try {
-						balloonPrinter.print(null, null, messages);
+						balloonPrinter.print(printerData, null, null, messages);
 					} catch (Exception e) {
 						ErrorHandler.error("Error printing sample", e);
 					}

@@ -86,13 +86,20 @@ public class BalloonPrinter {
 	 * @param messages
 	 * @throws Exception
 	 */
-	public void print(BalloonContest bc, Balloon b, String[] messages) throws Exception {
+	public void print(PrinterData printerData, BalloonContest bc, Balloon b, String[] messages) throws Exception {
+        LabelLayout layout = LabelLayout.configured();
+        if (layout != null) {
+            layout.print(labelFields(layout, bc, b), printerData == null ? null : printerData.name,
+                    "Balloon " + (b == null ? "SAMPLE" : b.getSubmissionId()));
+            return;
+        }
 		if (b == null)
 			Trace.trace(Trace.INFO, "Printing sample balloon");
 		else
 			Trace.trace(Trace.INFO, "Printing balloon: " + b.getId() + " " + b.getSubmissionId());
 
 		PrinterJob job = PrinterJob.getPrinterJob();
+		LabelLayout.selectPrinter(job, printerData == null ? null : printerData.name);
 		job.setJobName("Balloon " + (b == null ? "Sample" : b.getSubmissionId()));
 
 		BalloonContest bc2 = bc;
@@ -566,7 +573,32 @@ public class BalloonPrinter {
 		return (yy + fm.getHeight());
 	}
 
-	public void printPreview(Shell shell, BalloonContest bc, Balloon b, String[] messages) {
+	static java.util.Map<String, String> labelFields(LabelLayout layout, BalloonContest bc, Balloon b) {
+        if (bc == null || b == null) return LabelLayout.sample();
+        IContest contest = bc.getContest();
+        ISubmission submission = contest.getSubmissionById(b.getSubmissionId());
+        IProblem problem = contest.getProblemById(submission.getProblemId());
+        ITeam team = contest.getTeamById(submission.getTeamId());
+        return layout.fields(getGroupLabel(contest, team), team.getLabel(), team.getActualDisplayName(),
+                problem.getLabel(), problem.getColor() == null ? problem.getLabel() : problem.getColor());
+    }
+
+    public void printPreview(Shell shell, BalloonContest bc, Balloon b, String[] messages) {
+        try {
+            LabelLayout layout = LabelLayout.configured();
+            if (layout != null) {
+                BufferedImage proof = layout.render(labelFields(layout, bc, b), 300);
+                ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+                ImageIO.write(proof, "png", bytes);
+                Image image = new Image(shell.getDisplay(), new ByteArrayInputStream(bytes.toByteArray()));
+                try { new PrintPreviewDialog(shell, image).open(); }
+                finally { image.dispose(); }
+                return;
+            }
+        } catch (Exception e) {
+            ErrorHandler.error("Error in custom label preview", e);
+            return;
+        }
 		BalloonContest bc2 = bc;
 		Balloon b2 = b;
 		if (bc2 == null) {

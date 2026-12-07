@@ -1,0 +1,69 @@
+package org.icpc.tools.balloon;
+
+import java.nio.file.*;
+import java.nio.charset.StandardCharsets;
+import java.awt.image.BufferedImage;
+import java.awt.print.PrinterJob;
+import java.util.*;
+import javax.imageio.ImageIO;
+import org.icpc.tools.contest.model.internal.Contest;
+import org.icpc.tools.contest.model.feed.NDJSONFeedParser;
+
+/** Offline acceptance checks; no print jobs are submitted. */
+public class LabelLayoutTest {
+    interface Action { void run() throws Exception; }
+    static void check(boolean condition, String message) {
+        if (!condition) throw new AssertionError(message);
+    }
+    static void fails(Action action, String message) throws Exception {
+        try { action.run(); } catch (IllegalArgumentException | java.awt.print.PrinterException expected) { return; }
+        throw new AssertionError(message);
+    }
+    public static void main(String[] args) throws Exception {
+        Path original = Path.of(args[0]).toAbsolutePath();
+        Path test = Files.createTempDirectory("balloon-layout-test-");
+        String config = Files.readString(original);
+        Files.writeString(test.resolve("layout.properties"), config);
+        Files.copy(original.getParent().resolve("logo.png"), test.resolve("logo.png"));
+        Path local = original.getParent().resolve("local.properties");
+        if (Files.exists(local)) Files.copy(local, test.resolve("local.properties"));
+        LabelLayout layout = new LabelLayout(test.resolve("layout.properties"));
+        var fields = layout.fields("508", "34", "吴秋实", "A", "red");
+        check(fields.get("name").equals("吴秋实") && fields.get("color").equals("红"), "Seat/color mapping");
+        BufferedImage image = layout.render(fields, 203);
+        check(image.getWidth() == 320 && image.getHeight() == 480, "Physical size at 203 DPI");
+        check(image.getColorModel().getPixelSize() == 1, "Monochrome output");
+        int black = 0;
+        for (int y=0;y<480;y++) for (int x=0;x<320;x++) if ((image.getRGB(x,y)&0xffffff)==0) black++;
+        check(black > 1000 && black < 30000, "Rendered text is present");
+        for (int y=195;y<285;y++) for(int x=32;x<288;x++)
+            check((image.getRGB(x,y)&0xffffff)!=0, "Stick wrap area must remain blank");
+        check(Math.abs(layout.pageFormat().getWidth()*25.4/72-40)<.001, "PageFormat width");
+        check(Math.abs(layout.pageFormat().getHeight()*25.4/72-60)<.001, "PageFormat height");
+        fails(() -> layout.fields("", "34", "吴秋实", "A", "red"), "Missing region must fail");
+        var missing = new HashMap<>(fields); missing.put("name", "\u0378");
+        fails(() -> layout.render(missing,203), "Missing glyph must fail");
+        var longName = new HashMap<>(fields); longName.put("name", "吴".repeat(40));
+        fails(() -> layout.render(longName,203), "Unreadably small name must fail");
+        fails(() -> LabelLayout.selectPrinter(PrinterJob.getPrinterJob(), "NONEXISTENT-TEST-PRINTER"),
+                "Must not silently use default printer");
+        // Parse a real upstream Contest API fixture through the same model used by DOMjudge connections.
+        Contest contest = new Contest();
+        try (var in = Files.newInputStream(Path.of("BalloonUtility/src/sample/event-feed.json"))) {
+            new NDJSONFeedParser().parse(contest, in);
+        }
+        BalloonContest bc = new BalloonContest(); bc.setContest(contest);
+        var fromFeed = BalloonPrinter.labelFields(layout, bc, new Balloon("1"));
+        check(fromFeed.get("region").equals("North America") && fromFeed.get("seat").equals(contest.getTeamById("57").getLabel())
+                && fromFeed.get("name").equals(contest.getTeamById("57").getActualDisplayName()), "Reuse API group, label and display name");
+        // Arbitrary image and rotation support without text/font assumptions.
+        BufferedImage logo = new BufferedImage(8,16,BufferedImage.TYPE_INT_RGB);
+        ImageIO.write(logo,"png",test.resolve("logo.png").toFile());
+        Files.writeString(test.resolve("image.properties"), config + "\nelements=logo\nelement.logo.type=image\n"
+                + "element.logo.file=logo.png\nelement.logo.x.mm=20\nelement.logo.y.mm=10\n"
+                + "element.logo.width.mm=8\nelement.logo.height.mm=16\nelement.logo.rotation=90\n");
+        BufferedImage rotated = new LabelLayout(test.resolve("image.properties")).render(fields,203);
+        check((rotated.getRGB(110,80)&0xffffff)==0 && (rotated.getRGB(160,130)&0xffffff)!=0, "Image rotates 90 degrees");
+        System.out.println("PASS: layout, Unicode, API fields, Contest API fixture, image rotation, paper and printer guards");
+    }
+}

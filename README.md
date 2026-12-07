@@ -1,3 +1,5 @@
+**SUSTech custom balloon labels:** [40 × 60 mm layout, build and DOMjudge setup](custom-label/README.md). Run `build-custom.ps1`, then `run-custom.bat`. This branch reuses Balloon Utility's Contest API and contest model.
+
 ![platforms](https://img.shields.io/badge/platforms-macos|linux|windows-lightgrey.svg)
 [![ICPC Software License](https://img.shields.io/badge/license-ICPC%20Software%20License-brightgreen.svg)](https://github.com/icpctools/icpctools/blob/main/LICENSE)
 [![pipeline status](https://gitlab.com/icpctools/icpctools/badges/main/pipeline.svg)](https://gitlab.com/icpctools/icpctools/commits/main)

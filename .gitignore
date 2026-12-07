@@ -11,6 +11,11 @@ ContestUtil/src/org/icpc/tools/contest/util/cms/login.tsv
 CDS/WebContent/ui
 SWTLauncher/lib-platform/*.jar
 /out
+/v2.7.1470/
+/honeywell_od280d/
+/custom-output/
+/custom-label/local.properties
+/custom-label/assets/
 .idea/*
 !.idea/modules.xml
 !.idea/misc.xml
