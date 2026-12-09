@@ -7,6 +7,7 @@ import org.eclipse.swt.events.ModifyEvent;
 import org.eclipse.swt.events.ModifyListener;
 import org.eclipse.swt.events.SelectionAdapter;
 import org.eclipse.swt.events.SelectionEvent;
+import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.Button;
@@ -65,16 +66,22 @@ public class ContestConnectionDialog extends Dialog {
 
 	public int open() {
 		Shell parent = getParent();
-		Shell s = new Shell(parent, SWT.DIALOG_TRIM | SWT.APPLICATION_MODAL | SWT.RESIZE);
-		s.setText("Contest Connection");
+		Display display = parent.getDisplay();
+		// The main window is still hidden at startup. Give the connection window a taskbar button of its own.
+		Shell s = new Shell(display, SWT.DIALOG_TRIM | SWT.RESIZE | SWT.MIN | SWT.ON_TOP);
+		s.setText("Balloon Utility - Contest Connection");
 		s.setImage(parent.getImage());
 		createUI(s);
 
 		rc = 1;
 		s.pack();
+		Rectangle area = parent.getMonitor().getClientArea();
+		Rectangle bounds = s.getBounds();
+		s.setLocation(area.x + Math.max(0, (area.width - bounds.width) / 2),
+				area.y + Math.max(0, (area.height - bounds.height) / 2));
 		s.open();
+		s.forceActive();
 
-		Display display = s.getDisplay();
 		while (!s.isDisposed()) {
 			if (!display.readAndDispatch())
 				display.sleep();

@@ -7,6 +7,7 @@ import java.awt.print.PrinterJob;
 import java.util.*;
 import javax.imageio.ImageIO;
 import org.icpc.tools.contest.model.internal.Contest;
+import org.icpc.tools.contest.model.internal.Team;
 import org.icpc.tools.contest.model.feed.NDJSONFeedParser;
 
 /** Offline acceptance checks; no print jobs are submitted. */
@@ -53,9 +54,25 @@ public class LabelLayoutTest {
             new NDJSONFeedParser().parse(contest, in);
         }
         BalloonContest bc = new BalloonContest(); bc.setContest(contest);
-        var fromFeed = BalloonPrinter.labelFields(layout, bc, new Balloon("1"));
-        check(fromFeed.get("region").equals("North America") && fromFeed.get("seat").equals(contest.getTeamById("57").getLabel())
-                && fromFeed.get("name").equals(contest.getTeamById("57").getActualDisplayName()), "Reuse API group, label and display name");
+        fails(() -> BalloonPrinter.labelFields(layout, bc, new Balloon("1")), "Group and label cannot replace a missing Location");
+        var originalTeam = (Team) contest.getTeamById("57");
+        var team = (Team) originalTeam.clone();
+        team.setDisplayName("测试选手");
+        team.add("location", "{\"description\":\"R506-02\",\"x\":1.5}");
+        contest.add(team);
+        var fromSeat = BalloonPrinter.labelFields(layout, bc, new Balloon("1"));
+        check(fromSeat.get("location").equals("R506-02") && fromSeat.get("region").equals("506") && fromSeat.get("seat").equals("02")
+                && Double.compare(team.getX(), 1.5) == 0, "Prefer the full DOMjudge seat code without dropping coordinates");
+        check(team.getProperties().get("location").toString().contains("\"description\":\"R506-02\""),
+                "Keep the location description when serializing the contest model");
+        layout.render(fromSeat, 203);
+        var noPrefix = (Team) team.clone();
+        noPrefix.add("location", "{\"description\":\"506-02\"}");
+        contest.add(noPrefix);
+        var updatedSeat = BalloonPrinter.labelFields(layout, bc, new Balloon("1"));
+        check(updatedSeat.get("location").equals("506-02") && updatedSeat.get("region").equals(fromSeat.get("region")),
+                "Keep either spelling on the label and use the same room");
+        layout.render(updatedSeat, 203);
         // Arbitrary image and rotation support without text/font assumptions.
         BufferedImage logo = new BufferedImage(8,16,BufferedImage.TYPE_INT_RGB);
         ImageIO.write(logo,"png",test.resolve("logo.png").toFile());

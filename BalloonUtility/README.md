@@ -9,10 +9,9 @@ An ICPC Tool
 The ICPC Balloon Utility (BU) is a tool for keeping track of balloons earned by contest teams
 for successful run submissions. It receives submission information from one of several
 input sources, displays information about each submission (such as the problem, team,
-run ID, school, submission time, etc.) and optionally automatically prints "balloon
-notification" messages to assist runners in delivering balloons. It also provides 
-runners with an interactive mechanism for tracking delivered balloons, and is even
-capable of printing maps showing runners where to go find the appropriate balloon
+run ID, school, submission time, etc.) and can print balloon notifications for selected
+rows. It can also print maps
+showing runners where to find the appropriate balloon
 and where on the contest floor the receiving team is located (although instructions
 for configuring it to do that are beyond the scope of this introductory guide).
 
@@ -79,7 +78,7 @@ The BU can be connected to a folder or event feed file using the Disk selection.
 
 Each time a successful-run notification arrives in the event feed the BU will display the
 run information in its grid. If the run represents special conditions, such as being the
-first solution for a Team (T), Problem (P), Region or Group (R), or in the entire 
+first solution for a Team (T), Problem (P), Room (R), or in the entire
 Contest (C), corresponding flags are displayed in the "Firsts" column.
 The display grid can be sorted on any column by clicking in the corresponding column header.
 
@@ -109,17 +108,12 @@ The selected printer can be changed
 at any time (again, using the Print menu), and the same menu also allows for sending a 
 "Test Message" to the printer to be sure it is working.
 
-The _Automatically print new balloons_ checkbox at the bottom of the main screen can be used to
-enable or disable automatic printing; if enabled, then whenever a new successful-run notification
-is received in the event feed the BU will automatically print a new Balloon Notification message
-to the currently-configured printer.
-
 Selecting one or more rows in the grid (by clicking on them) and then pressing _Print Preview_
 will print an on-screen version of the Balloon Notification(s) for the selected row(s).
 Selecting one or more rows and pressing _Print_ will send Balloon Notification(s) for the
 selected rows to the currently configured printer (even if the notifications have previously been printed).
-Whenever a notification has been printed (including as a result of "automatic printing"),
-the BU places a "Y" indication in the "Printed" column.
+When the printer queue accepts a notification, the BU places a "Y" in the "Printed" column.
+That completes the record in the utility.
 
 The _Print Summary_ buttons allow you to print a complete list of balloons for verification, either
 a list for rows currently selected in the grid or a complete summary of all balloon notifications
@@ -129,28 +123,15 @@ should have been sent to a given team are actually present on the contest floor
 _Print Selected Summary_), or to check that all of the balloons on the contest floor match what
 they should be.
 
-The "Delivered" column is used to track when balloons have actually been delivered to teams.
-Each time a runner delivers a balloon, they should select the corresponding row in the grid
-and click the _Toggle Delivery_ button. This will insert a "Y" in the "Delivered" column,
-providing an easy way to keep track of delivered notifications. The "Y" notification can
-be removed if desired by selecting the row and clicking "Toggle Delivery" again.
-Note also that Balloon Notification printouts have a "Delivered By" signature space near the
-bottom to allow balloon runners to record that they delivered the corresponding balloon.
-
-The _Filter by group_ label (just above the main screen grid, on the left side) can be used to restrict the
-balloons which are processed by the BU. Clicking on the text next to the label (it shows as 
-"All..." in the following screenshot) produces a drop-down list of the
-currently-defined "groups" (also called "regions") defined in the contest, similar to the following:
-
-![Balloon utility group list](docs/GroupDropdown.png)
-
-Disabling one or more groups (by unchecking the corresponding checkbox) suppresses the Balloon Utility's 
-processing of Balloon Notifications for the disabled group(s). This allows the balloon handling crew
-at contests taking place simultaneously at multiple sites to avoid having to deal with Balloon Notifications
-for teams which are not at their site.
-
-Note that the definition of the groups in a contest comes from data in the event feed read by the BU; 
-groups cannot be defined within the Balloon Utility.
+Use _Filter by room_ above the list to select one or more contest rooms. The _Seat_ column and labels
+show the DOMjudge Location exactly as entered. Both `506-02` and `R506-02` appear under room 506.
+Categories such as Official and Unofficial are independent of the seats. _Name_ comes from the team
+record and _School_ from the linked organization. Use _Show Printed_ and _Show Unprinted_ to narrow
+the visible list further.
+Enable _Encouragement Balloons_ to keep pre-freeze solves and show post-freeze solves only
+when they are among that team's first K distinct problems solved in the contest. The tool uses
+the accepted submission time to determine the freeze boundary. K defaults to one, and zero hides
+all solves submitted after the freeze.
 
 #### Notes
 

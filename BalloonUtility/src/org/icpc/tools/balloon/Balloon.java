@@ -2,6 +2,7 @@ package org.icpc.tools.balloon;
 
 import java.io.DataOutput;
 import java.io.IOException;
+import java.time.Instant;
 import java.util.StringTokenizer;
 
 public class Balloon {
@@ -16,7 +17,9 @@ public class Balloon {
 	private String submissionId;
 	private int flags = -1;
 	private boolean printed;
-	private boolean delivered;
+	private Instant printedAt;
+	// Preserve the trailing field when existing records are saved again.
+	private boolean legacyDeliveryFlag;
 
 	public Balloon(String submissionId) {
 		id = ID++;
@@ -39,8 +42,8 @@ public class Balloon {
 		return printed;
 	}
 
-	public boolean isDelivered() {
-		return delivered;
+	public Instant getPrintedAt() {
+		return printedAt;
 	}
 
 	public String getStatus() {
@@ -66,11 +69,12 @@ public class Balloon {
 	}
 
 	public void setPrinted(boolean printed) {
-		this.printed = printed;
+		setPrintedAt(printed ? Instant.now() : null);
 	}
 
-	public void setDelivered(boolean delivered) {
-		this.delivered = delivered;
+	void setPrintedAt(Instant time) {
+		printed = time != null;
+		printedAt = time;
 	}
 
 	public void setFlags(int flags) {
@@ -99,7 +103,8 @@ public class Balloon {
 		submissionId = st.nextToken();
 		flags = Integer.parseInt(st.nextToken());
 		printed = Boolean.parseBoolean(st.nextToken());
-		delivered = Boolean.parseBoolean(st.nextToken());
+		legacyDeliveryFlag = Boolean.parseBoolean(st.nextToken());
+		printedAt = printed && st.hasMoreTokens() ? Instant.parse(st.nextToken()) : null;
 	}
 
 	public String save() {
@@ -112,7 +117,9 @@ public class Balloon {
 		sb.append(DELIM);
 		sb.append(printed);
 		sb.append(DELIM);
-		sb.append(delivered);
+		sb.append(legacyDeliveryFlag);
+		if (printedAt != null)
+			sb.append(DELIM).append(printedAt);
 		return sb.toString();
 	}
 
@@ -135,7 +142,7 @@ public class Balloon {
 		out.writeUTF(submissionId);
 		out.writeInt(flags);
 		out.writeBoolean(printed);
-		out.writeBoolean(delivered);
+		out.writeBoolean(legacyDeliveryFlag);
 	}
 
 	@Override

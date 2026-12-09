@@ -86,7 +86,7 @@ public class SummaryPrint {
 		double aw = fm.getAverageCharacterWidth();
 
 		int[] col = new int[] { 0, (int) (r.width * 0.04f), (int) (r.width * 0.095f), (int) (r.width * 0.55f),
-				(int) (r.width * 0.73f), (int) (r.width * 0.8f), (int) (r.width * 0.875f), (int) (r.width * 0.925f) };
+				(int) (r.width * 0.73f), (int) (r.width * 0.8f), (int) (r.width * 0.875f) };
 
 		gc.setForeground(gc.getDevice().getSystemColor(SWT.COLOR_BLACK));
 
@@ -152,7 +152,6 @@ public class SummaryPrint {
 				gc.drawString(ContestUtil.getTime(submission.getContestTime()), r.x + col[4], yy, true);
 				gc.drawString(b.getStatus(), r.x + col[5], yy, true);
 				gc.drawString(b.isPrinted() ? "Y" : "", r.x + col[6], yy, true);
-				gc.drawString(b.isDelivered() ? "Y" : "", r.x + col[7], yy, true);
 
 				i++;
 			}
@@ -236,8 +235,7 @@ public class SummaryPrint {
 		gc.drawString("Problem", r.x + col[3], r.y, true);
 		gc.drawString("Time", r.x + col[4], r.y, true);
 		gc.drawString("Firsts", r.x + col[5], r.y, true);
-		gc.drawString("Print", r.x + col[6], r.y, true);
-		gc.drawString("Deliver", r.x + col[7], r.y, true);
+		gc.drawString("Printed", r.x + col[6], r.y, true);
 
 		Point dpi = gc.getDevice().getDPI();
 		FontMetrics fm = gc.getFontMetrics();

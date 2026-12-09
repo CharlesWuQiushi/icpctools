@@ -19,9 +19,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
-import java.util.stream.Collectors;
 
 import javax.imageio.ImageIO;
 
@@ -35,7 +33,6 @@ import org.icpc.tools.contest.model.ContestUtil;
 import org.icpc.tools.contest.model.FloorMap;
 import org.icpc.tools.contest.model.FloorMap.Path;
 import org.icpc.tools.contest.model.IContest;
-import org.icpc.tools.contest.model.IGroup;
 import org.icpc.tools.contest.model.IMapInfo;
 import org.icpc.tools.contest.model.IOrganization;
 import org.icpc.tools.contest.model.IProblem;
@@ -45,11 +42,10 @@ import org.icpc.tools.contest.model.feed.ContestSource;
 import org.icpc.tools.contest.model.feed.NDJSONFeedParser;
 import org.icpc.tools.contest.model.internal.Contest;
 import org.icpc.tools.contest.model.internal.FileReference;
-import org.icpc.tools.contest.model.util.QRCode;
 
 public class BalloonPrinter {
 	public static final String[] DEFAULT_MESSAGES = new String[] { "First balloon in contest!",
-			"First balloon for group {0}!", "First solution to problem {1}!", "First balloon for this team" };
+			"First balloon for room {0}!", "First solution to problem {1}!", "First balloon for this team" };
 
 	private BufferedImage balloonImage;
 	private BufferedImage bannerImage;
@@ -200,14 +196,6 @@ public class BalloonPrinter {
 		return p.getLabel() + " - " + p.getColor();
 	}
 
-	private static String getGroupLabel(IContest contest, ITeam team) {
-		IGroup[] groups = contest.getGroupsByIds(team.getGroupIds());
-		if (groups == null || groups.length == 0)
-			return "<unknown>";
-
-		return Arrays.stream(groups).map(g -> g.getName()).collect(Collectors.joining(", "));
-	}
-
 	/**
 	 *
 	 * @param bc
@@ -264,7 +252,7 @@ public class BalloonPrinter {
 		g.setColor(Color.BLACK);
 		g.fillRect(0, 0, px, boxY);
 
-		String s = "Team";
+		String s = "Seat";
 		g.setFont(font);
 		fm = g.getFontMetrics();
 		int y = gap;
@@ -272,7 +260,7 @@ public class BalloonPrinter {
 		g.drawString(s, (px - fm.stringWidth(s)) / 2, y + fm.getAscent());
 		y += fm.getHeight();
 
-		s = team.getLabel() + "";
+		s = BalloonContest.getSeatLabel(team);
 		g.setFont(hugeFont);
 		fm = g.getFontMetrics();
 		if (fm.stringWidth(s) > px - 10) {
@@ -473,16 +461,13 @@ public class BalloonPrinter {
 		if (iy > yy)
 			yy = iy;
 
-		int w = (int) (r.width * 0.1);
-		QRCode.drawQRCode(g, "icpc-balloon-" + b.getId(), r.width - w - r.width / 50, yy + r.width / 60, w);
-
 		// draw messages
 		if (messages != null && messages.length == 4) {
-			String groupName = getGroupLabel(c, team);
+			String groupName = BalloonContest.getRoom(team);
 			if (b.isFirstInContest())
 				yy = addMessage(g, yy, gap, subs(messages[0], groupName, problem.getLabel(), problem.getColor()));
 
-			if (b.isFirstInGroup())
+			if (b.isFirstInGroup() && groupName != null)
 				yy = addMessage(g, yy, gap, subs(messages[1], groupName, problem.getLabel(), problem.getColor()));
 
 			if (b.isFirstForProblem())
@@ -519,14 +504,6 @@ public class BalloonPrinter {
 
 		s = "Printed " + BalloonUtility.getDateString();
 		g.drawString(s, (r.width - fm.stringWidth(s)) / 2, r.height - fm.getDescent());
-
-		// draw delivery signature line
-		s = "Delivered";
-		g.setFont(mediumFont);
-		fm = g.getFontMetrics();
-		int dw = (int) (r.width * 0.84);
-		g.drawString(s, dw - fm.stringWidth(s), r.height - fm.getDescent());
-		g.drawLine(dw, r.height, r.width, r.height);
 
 		if (bannerImage != null) {
 			float scale = r.width * 0.5f / bannerImage.getWidth();
@@ -579,7 +556,10 @@ public class BalloonPrinter {
         ISubmission submission = contest.getSubmissionById(b.getSubmissionId());
         IProblem problem = contest.getProblemById(submission.getProblemId());
         ITeam team = contest.getTeamById(submission.getTeamId());
-        return layout.fields(getGroupLabel(contest, team), team.getLabel(), team.getActualDisplayName(),
+        String location = BalloonContest.getSeatLabel(team);
+        BalloonContest.Seat seat = BalloonContest.parseSeat(location);
+        return layout.locationFields(location, seat == null ? "" : seat.room(), seat == null ? "" : seat.number(),
+                team.getActualDisplayName(),
                 problem.getLabel(), problem.getColor() == null ? problem.getLabel() : problem.getColor());
     }
 

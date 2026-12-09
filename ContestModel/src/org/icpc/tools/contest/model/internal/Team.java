@@ -2,12 +2,14 @@ package org.icpc.tools.contest.model.internal;
 
 import java.awt.image.BufferedImage;
 import java.io.File;
-import java.util.ArrayList;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.util.List;
 
 import org.icpc.tools.contest.model.IContest;
 import org.icpc.tools.contest.model.IContestObject;
 import org.icpc.tools.contest.model.ITeam;
+import org.icpc.tools.contest.model.feed.JSONEncoder;
 import org.icpc.tools.contest.model.feed.JSONParser;
 import org.icpc.tools.contest.model.feed.JSONParser.JsonObject;
 
@@ -22,6 +24,7 @@ public class Team extends ContestObject implements ITeam {
 	private static final String Y = "y";
 	private static final String ROTATION = "rotation";
 	private static final String LOCATION = "location";
+	private static final String DESCRIPTION = "description";
 	private static final String PHOTO = "photo";
 	private static final String VIDEO = "video";
 	private static final String BACKUP = "backup";
@@ -41,6 +44,7 @@ public class Team extends ContestObject implements ITeam {
 	private double x = Double.NaN;
 	private double y = Double.NaN;
 	private double rotation = Double.NaN;
+	private String locationDescription;
 	private FileReferenceList photo;
 	private FileReferenceList video;
 	private FileReferenceList desktop;
@@ -74,6 +78,11 @@ public class Team extends ContestObject implements ITeam {
 	@Override
 	public String getLabel() {
 		return label;
+	}
+
+	@Override
+	public String getLocationDescription() {
+		return locationDescription;
 	}
 
 	@Override
@@ -313,6 +322,7 @@ public class Team extends ContestObject implements ITeam {
 			}
 			case LOCATION: {
 				JsonObject obj = JSONParser.getOrReadObject(value);
+				locationDescription = obj == null ? null : obj.getString(DESCRIPTION);
 				if (obj != null) {
 					x = obj.getDouble(X);
 					y = obj.getDouble(Y);
@@ -384,6 +394,7 @@ public class Team extends ContestObject implements ITeam {
 		t.x = x;
 		t.y = y;
 		t.rotation = rotation;
+		t.locationDescription = locationDescription;
 		t.isHidden = isHidden;
 		return t;
 	}
@@ -405,15 +416,20 @@ public class Team extends ContestObject implements ITeam {
 		props.addFileRefSubs(DESKTOP, desktop);
 		props.addFileRefSubs(WEBCAM, webcam);
 		props.addFileRefSubs(AUDIO, audio);
-		if (!Double.isNaN(x) || !Double.isNaN(y) || !Double.isNaN(rotation)) {
-			List<String> attrs = new ArrayList<>(3);
+		if (locationDescription != null || !Double.isNaN(x) || !Double.isNaN(y) || !Double.isNaN(rotation)) {
+			StringWriter location = new StringWriter();
+			JSONEncoder encoder = new JSONEncoder(new PrintWriter(location));
+			encoder.open();
 			if (!Double.isNaN(x))
-				attrs.add("\"" + X + "\":" + round(x));
+				encoder.encode(X, round(x));
 			if (!Double.isNaN(y))
-				attrs.add("\"" + Y + "\":" + round(y));
+				encoder.encode(Y, round(y));
 			if (!Double.isNaN(rotation))
-				attrs.add("\"" + ROTATION + "\":" + round(rotation));
-			props.add(LOCATION, "{" + String.join(",", attrs) + "}");
+				encoder.encode(ROTATION, round(rotation));
+			if (locationDescription != null)
+				encoder.encode(DESCRIPTION, locationDescription);
+			encoder.close();
+			props.add(LOCATION, location.toString());
 		}
 		if (isHidden)
 			props.add(HIDDEN, "true");

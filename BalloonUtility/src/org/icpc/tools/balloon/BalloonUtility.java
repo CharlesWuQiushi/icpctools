@@ -8,10 +8,18 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.text.NumberFormat;
 import java.text.SimpleDateFormat;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Date;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
-import java.util.StringTokenizer;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Predicate;
 import java.util.prefs.Preferences;
 
 import javax.imageio.ImageIO;
@@ -19,9 +27,6 @@ import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 
 import org.eclipse.swt.SWT;
-import org.eclipse.swt.events.KeyAdapter;
-import org.eclipse.swt.events.KeyEvent;
-import org.eclipse.swt.events.KeyListener;
 import org.eclipse.swt.events.SelectionAdapter;
 import org.eclipse.swt.events.SelectionEvent;
 import org.eclipse.swt.events.ShellAdapter;
@@ -37,7 +42,6 @@ import org.eclipse.swt.printing.Printer;
 import org.eclipse.swt.printing.PrinterData;
 import org.eclipse.swt.widgets.Button;
 import org.eclipse.swt.widgets.Composite;
-import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Group;
 import org.eclipse.swt.widgets.Label;
@@ -46,6 +50,7 @@ import org.eclipse.swt.widgets.Menu;
 import org.eclipse.swt.widgets.MenuItem;
 import org.eclipse.swt.widgets.MessageBox;
 import org.eclipse.swt.widgets.Shell;
+import org.eclipse.swt.widgets.Spinner;
 import org.eclipse.swt.widgets.Table;
 import org.eclipse.swt.widgets.TableColumn;
 import org.eclipse.swt.widgets.TableItem;
@@ -55,7 +60,6 @@ import org.icpc.tools.contest.Trace;
 import org.icpc.tools.contest.model.ContestUtil;
 import org.icpc.tools.contest.model.IContest;
 import org.icpc.tools.contest.model.IContestListener;
-import org.icpc.tools.contest.model.IGroup;
 import org.icpc.tools.contest.model.IInfo;
 import org.icpc.tools.contest.model.IJudgement;
 import org.icpc.tools.contest.model.IJudgementType;
@@ -76,7 +80,6 @@ import org.xml.sax.InputSource;
 
 public class BalloonUtility {
 	private static final String PREF_ID = "org.icpc.tools.balloon";
-	private static final String PREF_AUTOPRINT = "autoPrint";
 	private static final String PREF_FILTER = "filter";
 	private static final String PREF_PRINTER = "printer";
 	private static final String PREF_MESSAGES = "messages";
@@ -84,6 +87,8 @@ public class BalloonUtility {
 	private static final String PREF_PROBLEM_UUID = "problem-uuid";
 
 	private static final SimpleDateFormat SDF = new SimpleDateFormat();
+	private static final DateTimeFormatter PRINT_TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+			.withZone(ZoneId.systemDefault());
 	private static final NumberFormat nf = NumberFormat.getInstance();
 
 	private static Preferences balloonPrefs = new PropertiesPreferences(PREF_ID);
@@ -104,8 +109,14 @@ public class BalloonUtility {
 	protected Label selectionLabel;
 	protected Label connectionLabel;
 
-	protected boolean autoPrint = false;
-	protected Button autoPrintButton;
+	protected Button showPrintedButton;
+	protected Button showUnprintedButton;
+	protected Button encouragementButton;
+	protected Spinner encouragementLimit;
+	private boolean tableRefreshPending;
+	private Button previewButton;
+	private Button printButton;
+	private Button togglePrintedButton;
 
 	private static PrinterData printerData;
 	protected Link filterLink;
@@ -115,11 +126,10 @@ public class BalloonUtility {
 	protected long nanoTimeDelta = System.currentTimeMillis() * 1_000_000L - System.nanoTime();
 
 	protected Table balloonTable;
-	protected int sortColumn;
+	protected int sortColumn = -1;
 	protected boolean sortIncreasing;
 	protected ContestSource contestSource;
 
-	protected Label updateLabel;
 
 	protected BalloonUtility() {
 		// do nothing
@@ -139,7 +149,7 @@ public class BalloonUtility {
 		createUI(comp);
 
 		shell.pack();
-		shell.setSize(1000, 650);
+		shell.setSize(Math.min(1150, shell.getMonitor().getClientArea().width), 650);
 
 		String messagesPref = getPreferences().get(PREF_MESSAGES, null);
 		if (messagesPref != null)
@@ -150,65 +160,7 @@ public class BalloonUtility {
 
 	protected void createUI(final Composite parent) {
 		createContestInfoUI(parent);
-
 		createBalloonUI(parent);
-
-		KeyAdapter keyListener = new KeyAdapter() {
-			protected StringBuilder sb = new StringBuilder();
-
-			@Override
-			public void keyPressed(KeyEvent event) {
-				updateLabel.setText("");
-				char c = event.character;
-				if (c != '\n' && c != '\r') {
-					sb.append(c);
-					return;
-				}
-
-				String s = sb.toString().toLowerCase();
-				sb = new StringBuilder();
-				if (!s.startsWith("icpc-balloon-"))
-					return;
-
-				try {
-					int n = Integer.parseInt(s.substring(13));
-
-					TableItem[] tis = balloonTable.getItems();
-					for (TableItem ti : tis) {
-						Balloon b = (Balloon) ti.getData();
-						if (b.getId() == n) {
-							boolean d = b.isDelivered();
-							if (!d) {
-								b.setDelivered(true);
-								bc.save();
-								updateTableItem(ti, b);
-								updateLabel.setText("Delivered: " + n);
-							} else
-								updateLabel.setText("Redelivered: " + n);
-							return;
-						}
-					}
-
-					updateLabel.setText("Not found: " + s);
-				} catch (Exception e) {
-					updateLabel.setText("Error: \"" + s + "\"");
-				}
-			}
-		};
-
-		recursivelyAddKeyListener(parent, keyListener);
-	}
-
-	protected void recursivelyAddKeyListener(Composite comp, KeyListener keyListener) {
-		comp.addKeyListener(keyListener);
-		Control[] children = comp.getChildren();
-		for (Control c : children) {
-			if (c instanceof Composite) {
-				recursivelyAddKeyListener((Composite) c, keyListener);
-			} else {
-				c.addKeyListener(keyListener);
-			}
-		}
 	}
 
 	private void createBalloonUI(final Composite parent) {
@@ -220,24 +172,24 @@ public class BalloonUtility {
 
 		problemGroup.setLayout(new GridLayout(3, false));
 
-		String filterList = getPreferences().get(PREF_FILTER, null);
-		if (filterList != null) {
-			filter = new ArrayList<>();
-			StringTokenizer st = new StringTokenizer(filterList, "|");
-			while (st.hasMoreTokens()) {
-				filter.add(st.nextToken());
-			}
-		}
+		filter = parseRoomFilter(getPreferences().get(PREF_FILTER, null));
 
-		Label label = new Label(problemGroup, SWT.NONE);
-		label.setText("Filter by group:");
+		Composite filters = new Composite(problemGroup, SWT.NONE);
+		data = new GridData(SWT.FILL, SWT.CENTER, true, false);
+		data.horizontalSpan = 3;
+		filters.setLayoutData(data);
+		GridLayout filtersLayout = new GridLayout(7, false);
+		filtersLayout.marginHeight = 0;
+		filtersLayout.marginWidth = 0;
+		filters.setLayout(filtersLayout);
+
+		Label label = new Label(filters, SWT.NONE);
+		label.setText("Filter by room:");
 		label.setLayoutData(new GridData(GridData.BEGINNING, SWT.CENTER, false, false));
 
-		filterLink = new Link(problemGroup, SWT.NONE);
+		filterLink = new Link(filters, SWT.NONE);
 		updateFilterLabel();
-		data = new GridData(SWT.FILL, SWT.CENTER, true, false);
-		data.horizontalSpan = 2;
-		filterLink.setLayoutData(data);
+		filterLink.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
 
 		filterLink.addSelectionListener(new SelectionAdapter() {
 			@Override
@@ -251,11 +203,41 @@ public class BalloonUtility {
 			}
 		});
 
+		showPrintedButton = new Button(filters, SWT.CHECK);
+		showPrintedButton.setText("Show Printed");
+		showPrintedButton.setSelection(true);
+		showPrintedButton.addListener(SWT.Selection, event -> refreshTable());
+
+		showUnprintedButton = new Button(filters, SWT.CHECK);
+		showUnprintedButton.setText("Show Unprinted");
+		showUnprintedButton.setSelection(true);
+		showUnprintedButton.addListener(SWT.Selection, event -> refreshTable());
+
+		encouragementButton = new Button(filters, SWT.CHECK);
+		encouragementButton.setText("Encouragement Balloons");
+		encouragementButton.setToolTipText("After the freeze, show balloons for each team's first K solved problems");
+
+		new Label(filters, SWT.NONE).setText("K");
+		encouragementLimit = new Spinner(filters, SWT.BORDER);
+		encouragementLimit.setMaximum(Integer.MAX_VALUE);
+		encouragementLimit.setSelection(1);
+		encouragementLimit.setEnabled(false);
+		GridData limitData = new GridData(SWT.BEGINNING, SWT.CENTER, false, false);
+		limitData.widthHint = 48;
+		encouragementLimit.setLayoutData(limitData);
+		encouragementLimit.addListener(SWT.Modify, event -> {
+			if (encouragementButton.getSelection())
+				refreshTable();
+		});
+		encouragementButton.addListener(SWT.Selection, event -> {
+			encouragementLimit.setEnabled(encouragementButton.getSelection());
+			refreshTable();
+		});
+
 		balloonTable = new Table(problemGroup, SWT.FULL_SELECTION | SWT.BORDER | SWT.H_SCROLL | SWT.V_SCROLL | SWT.MULTI);
 		data = new GridData(SWT.FILL, SWT.FILL, true, true);
 		data.widthHint = 900;
 		data.heightHint = 500;
-		data.verticalSpan = 5;
 		data.horizontalSpan = 2;
 		balloonTable.setLayoutData(data);
 		balloonTable.setHeaderVisible(true);
@@ -264,15 +246,23 @@ public class BalloonUtility {
 		createColumn("#", 45, SWT.RIGHT, 0);
 		createColumn("Sub.", 45, SWT.RIGHT, 1);
 		createColumn("Problem", 100, SWT.LEFT, 2);
-		createColumn("Team", 55, SWT.RIGHT, 3);
-		createColumn("University", 300, SWT.LEFT, 4);
-		createColumn("Groups", 100, SWT.LEFT, 5);
+		createColumn("Name", 110, SWT.LEFT, BalloonContest.SORT_NAME);
+		createColumn("School", 245, SWT.LEFT, BalloonContest.SORT_SCHOOL);
+		createColumn("Seat", 90, SWT.LEFT, BalloonContest.SORT_SEAT);
 		createColumn("Time", 60, SWT.LEFT, 6);
 		createColumn("Firsts", 60, SWT.LEFT, 7);
 		createColumn("Printed", 70, SWT.LEFT, 8);
-		createColumn("Delivered", 70, SWT.LEFT, 9);
+		createColumn("Print Time", 150, SWT.LEFT, BalloonContest.SORT_PRINT_TIME);
 
-		final Button preview = SWTUtil.createButton(problemGroup, "Print Preview...");
+		Composite printActions = new Composite(problemGroup, SWT.NONE);
+		printActions.setLayoutData(new GridData(SWT.FILL, SWT.TOP, false, false));
+		GridLayout actionsLayout = new GridLayout(1, false);
+		actionsLayout.marginWidth = 0;
+		actionsLayout.marginHeight = 0;
+		printActions.setLayout(actionsLayout);
+
+		final Button preview = SWTUtil.createButton(printActions, "Print Preview...");
+		previewButton = preview;
 		preview.setEnabled(false);
 		((GridData) preview.getLayoutData()).horizontalAlignment = SWT.FILL;
 		preview.addSelectionListener(new SelectionAdapter() {
@@ -294,7 +284,8 @@ public class BalloonUtility {
 			}
 		});
 
-		final Button print = SWTUtil.createButton(problemGroup, "Print");
+		final Button print = SWTUtil.createButton(printActions, "Print");
+		printButton = print;
 		print.setEnabled(false);
 		((GridData) print.getLayoutData()).horizontalAlignment = SWT.FILL;
 		print.addSelectionListener(new SelectionAdapter() {
@@ -304,70 +295,26 @@ public class BalloonUtility {
 				if (tis == null || tis.length == 0)
 					return;
 
-				for (TableItem ti : tis) {
-					Balloon b = (Balloon) ti.getData();
-					javax.swing.SwingUtilities.invokeLater(() -> {
-						print(b);
-					});
-				}
+				for (TableItem ti : tis)
+					print((Balloon) ti.getData());
 			}
 		});
 
-		final Button deliver = SWTUtil.createButton(problemGroup, "   Toggle Delivery   ");
-		((GridData) deliver.getLayoutData()).horizontalAlignment = SWT.FILL;
-		deliver.setEnabled(false);
-		deliver.addSelectionListener(new SelectionAdapter() {
+		togglePrintedButton = SWTUtil.createButton(printActions, "Toggle Printed");
+		((GridData) togglePrintedButton.getLayoutData()).horizontalAlignment = SWT.FILL;
+		togglePrintedButton.setToolTipText("Reverse the printed status of each selected balloon");
+		togglePrintedButton.addSelectionListener(new SelectionAdapter() {
 			@Override
 			public void widgetSelected(SelectionEvent event) {
-				TableItem[] tis = balloonTable.getSelection();
-				if (tis == null || tis.length == 0)
-					return;
-
-				for (TableItem ti : tis) {
-					Balloon b = (Balloon) ti.getData();
-					b.setDelivered(!b.isDelivered());
-					updateTableItem(ti, b);
-				}
-
-				bc.save();
+				toggleSelectionPrinted();
 			}
 		});
 
-		updateLabel = new Label(problemGroup, SWT.CENTER);
-		updateLabel.setLayoutData(new GridData(SWT.FILL, SWT.END, false, false));
-
-		final Composite comp = new Composite(problemGroup, SWT.NONE);
-		data = new GridData(SWT.FILL, SWT.FILL, true, false);
-		data.horizontalSpan = 2;
-		comp.setLayoutData(data);
-
-		GridLayout layout = new GridLayout(5, false);
-		layout.marginHeight = 0;
-		comp.setLayout(layout);
-
-		autoPrintButton = new Button(comp, SWT.CHECK);
-		autoPrintButton.setText("Automatically print new balloons");
-		data = new GridData(SWT.BEGINNING, SWT.CENTER, false, false);
-		autoPrint = getPreferences().getBoolean(PREF_AUTOPRINT, true);
-		autoPrintButton.setSelection(autoPrint);
-		autoPrintButton.setLayoutData(data);
-		autoPrintButton.addSelectionListener(new SelectionAdapter() {
-			@Override
-			public void widgetSelected(SelectionEvent event) {
-				autoPrint = autoPrintButton.getSelection();
-				Preferences prefs = getPreferences();
-				prefs.putBoolean(PREF_AUTOPRINT, autoPrint);
-				try {
-					prefs.sync();
-				} catch (Exception e) {
-					ErrorHandler.error("Error saving preferences", e);
-				}
-			}
-		});
-
-		selectionLabel = new Label(comp, SWT.NONE);
+		selectionLabel = new Label(problemGroup, SWT.NONE);
 		selectionLabel.setAlignment(SWT.RIGHT);
-		selectionLabel.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
+		data = new GridData(SWT.FILL, SWT.CENTER, true, false);
+		data.horizontalSpan = 2;
+		selectionLabel.setLayoutData(data);
 
 		connectionLabel = new Label(problemGroup, SWT.NONE);
 		connectionLabel.setAlignment(SWT.CENTER);
@@ -376,12 +323,6 @@ public class BalloonUtility {
 		balloonTable.addSelectionListener(new SelectionAdapter() {
 			@Override
 			public void widgetSelected(SelectionEvent event) {
-				TableItem[] tis = balloonTable.getSelection();
-				boolean enabled = tis != null && tis.length > 0;
-				preview.setEnabled(enabled);
-				print.setEnabled(enabled && (printerData != null));
-				deliver.setEnabled(enabled);
-				printSummary.setEnabled(enabled && (printerData != null));
 				updateSelectionLabel();
 			}
 		});
@@ -402,21 +343,34 @@ public class BalloonUtility {
 	}
 
 	protected void updateSelectionLabel() {
-		StringBuilder sb = new StringBuilder();
 		int sel = balloonTable.getSelectionCount();
-		if (sel < 0)
-			sel = 0;
-		sb.append(sel);
-		sb.append(" of ");
-		sb.append(balloonTable.getItemCount());
-		sb.append(" balloons");
-		selectionLabel.setText(sb.toString());
+		previewButton.setEnabled(sel > 0);
+		printButton.setEnabled(sel > 0 && printerData != null);
+		togglePrintedButton.setEnabled(sel > 0);
+		if (printSummary != null)
+			printSummary.setEnabled(sel > 0 && printerData != null);
+		selectionLabel.setText(sel + " of " + balloonTable.getItemCount() + " balloons");
 	}
 
-    private final java.util.Set<Integer> pendingPrints = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
+	private void toggleSelectionPrinted() {
+		TableItem[] selection = balloonTable.getSelection();
+		if (selection.length == 0)
+			return;
+		Instant markedAt = Instant.now();
+		for (TableItem item : selection) {
+			Balloon balloon = (Balloon) item.getData();
+			balloon.setPrintedAt(balloon.isPrinted() ? null : markedAt);
+			pendingPrints.computeIfPresent(balloon.getId(), (id, manuallyChanged) -> true);
+		}
+		bc.save();
+		refreshTable();
+	}
+
+    // Accessed on the SWT thread. The value records whether the operator changed the status during submission.
+    private final Map<Integer, Boolean> pendingPrints = new HashMap<>();
 
     protected void print(Balloon b) {
-        if (printerData == null || !pendingPrints.add(b.getId())) return;
+        if (printerData == null || pendingPrints.putIfAbsent(b.getId(), false) != null) return;
         final PrinterData selectedPrinter = printerData;
         final org.eclipse.swt.widgets.Display display = balloonTable.getDisplay();
         javax.swing.SwingUtilities.invokeLater(() -> {
@@ -424,20 +378,30 @@ public class BalloonUtility {
             try { balloonPrinter.print(selectedPrinter, bc, b, messages); }
             catch (Exception e) { failure = e; }
             final Exception result = failure;
+            final Instant submittedAt = result == null ? Instant.now() : null;
             display.asyncExec(() -> {
-                pendingPrints.remove(b.getId());
+                boolean manuallyChanged = Boolean.TRUE.equals(pendingPrints.remove(b.getId()));
                 if (result != null) {
                     ErrorHandler.error("Error submitting balloon print job", result);
                     return;
                 }
-                b.setPrinted(true);
-                bc.save();
-                if (!balloonTable.isDisposed()) updateBalloon(b);
+                if (!manuallyChanged) {
+                    b.setPrintedAt(submittedAt);
+                    bc.save();
+                    if (!balloonTable.isDisposed()) {
+                        if (sortColumn == BalloonContest.SORT_PRINT_TIME) {
+                            refreshTable();
+                        } else {
+                            updateBalloon(b);
+                            updateSelectionLabel();
+                        }
+                    }
+                }
             });
         });
     }
 
-	protected boolean isRunFromGroup(Balloon b) {
+	protected boolean isRunFromRoom(Balloon b) {
 		if (filter == null)
 			return true;
 
@@ -446,50 +410,42 @@ public class BalloonUtility {
 
 		IContest contest = bc.getContest();
 		if (contest == null)
-			return true;
+			return false;
 
-		String submisssionId = b.getSubmissionId();
-		ISubmission submisssion = contest.getSubmissionById(submisssionId);
-		if (submisssion == null)
-			return true;
+		ISubmission submission = contest.getSubmissionById(b.getSubmissionId());
+		if (submission == null)
+			return false;
 
-		String teamId = submisssion.getTeamId();
-		ITeam team = contest.getTeamById(teamId);
-		if (team == null)
-			return true;
-
-		for (String f : filter) {
-			IGroup[] groups = contest.getGroupsByIds(team.getGroupIds());
-			if (groups != null) {
-				for (IGroup group : groups)
-					if (group.getName().equals(f))
-						return true;
-			}
-		}
-
-		return false;
+		ITeam team = contest.getTeamById(submission.getTeamId());
+		String room = BalloonContest.getRoom(team);
+		return room != null && filter.contains(room);
 	}
 
-	protected void createBalloon(final ISubmission submission, Balloon b) {
-		if (isRunFromGroup(b)) {
-			TableItem ti = new TableItem(balloonTable, SWT.NONE);
-			updateTableItem(ti, b);
-			updateSelectionLabel();
+	private boolean matchesPrintFilter(Balloon balloon) {
+		return balloon.isPrinted() ? showPrintedButton.getSelection() : showUnprintedButton.getSelection();
+	}
 
-			// print & update flags
-			if (autoPrint && b.getFlags() >= 0)
-				print(b);
+	private boolean isBalloonVisible(Balloon balloon) {
+		return matchesPrintFilter(balloon) && isRunFromRoom(balloon);
+	}
 
-			bc.updateFlags(new BalloonContest.FlagListener() {
-				@Override
-				public void updatedFlags(Balloon bb) {
-					updateBalloon(bb);
-					if (autoPrint && !b.isPrinted() && isRunFromGroup(bb)) {
-						print(bb);
-					}
-				}
-			});
+	protected void createBalloon(Balloon b) {
+		if (!isRunFromRoom(b))
+			return;
+		if (encouragementButton.getSelection()) {
+			queueEncouragementRefresh();
+		} else if (matchesPrintFilter(b)) {
+			if (sortColumn >= 0) {
+				refreshTable();
+			} else {
+				TableItem ti = findBalloonRow(b);
+				if (ti == null)
+					ti = new TableItem(balloonTable, SWT.NONE);
+				updateTableItem(ti, b);
+				updateSelectionLabel();
+			}
 		}
+		bc.updateFlags(this::updateBalloon);
 	}
 
 	protected void updateOnJudgement(IContest contest, final IJudgement sj) {
@@ -514,8 +470,11 @@ public class BalloonUtility {
 		// ignore if the problem has already been solved
 		Balloon[] balloons = bc.getBalloons();
 		for (Balloon b : balloons) {
+			if (b.getSubmissionId().equals(sId))
+				continue;
 			ISubmission s2 = contest.getSubmissionById(b.getSubmissionId());
-			if (s2 != null && s2.getTeamId().equals(submission.getTeamId()) && s2.getProblemId().equals(submission.getProblemId())) {
+			if (submission != null && s2 != null && s2.getTeamId().equals(submission.getTeamId())
+					&& s2.getProblemId().equals(submission.getProblemId())) {
 				Trace.trace(Trace.INFO, "Submission for problem already solved: " + b.getSubmissionId() + ", " + sId);
 				return;
 			}
@@ -567,23 +526,36 @@ public class BalloonUtility {
 				Balloon b = bc.getBalloon(sId);
 				if (exists)
 					updateBalloon(b);
-				else {
-					balloonTable.setSortColumn(null);
-					createBalloon(submission, b);
-				}
+				else
+					createBalloon(b);
 			}
 		});
 	}
 
 	protected void updateBalloon(Balloon b) {
-		TableItem[] tis = balloonTable.getItems();
-		for (TableItem ti : tis) {
-			Balloon bb = (Balloon) ti.getData();
-			if (bb.equals(b)) {
-				updateTableItem(ti, b);
-				return;
-			}
+		if (encouragementButton.getSelection()) {
+			queueEncouragementRefresh();
+			return;
 		}
+		TableItem ti = findBalloonRow(b);
+		boolean visible = isBalloonVisible(b);
+		if (ti == null || !visible) {
+			if (visible || ti != null)
+				refreshTable();
+			return;
+		}
+		String previousSortValue = sortColumn < 0 ? null : ti.getText(sortColumn);
+		updateTableItem(ti, b);
+		if (previousSortValue != null && !previousSortValue.equals(ti.getText(sortColumn)))
+			refreshTable();
+	}
+
+	private TableItem findBalloonRow(Balloon b) {
+		for (TableItem ti : balloonTable.getItems()) {
+			if (b.equals(ti.getData()))
+				return ti;
+		}
+		return null;
 	}
 
 	private static String getLabelColor(IProblem p) {
@@ -594,28 +566,13 @@ public class BalloonUtility {
 		return p.getLabel() + " (" + p.getColor() + ")";
 	}
 
-	private static String getGroupLabel(IContest contest, ITeam team) {
-		IGroup[] groups = contest.getGroupsByIds(team.getGroupIds());
-		if (groups == null || groups.length == 0)
-			return "";
-
-		String groupName = "";
-		boolean first = true;
-		for (IGroup g : groups) {
-			if (!first)
-				groupName += ", ";
-			groupName += g.getName();
-			first = false;
-		}
-		return groupName;
-	}
-
 	protected void updateTableItem(TableItem ti, Balloon b) {
 		synchronized (balloonTable) {
 			// #, problem, team, time, status
 			ti.setData(b);
+			Instant printedAt = b.getPrintedAt();
 			String[] text = new String[] { (b.getId()) + "", b.getSubmissionId() + "", "", "", "", "", "", b.getStatus(),
-					b.isPrinted() ? "Y" : "", b.isDelivered() ? "Y" : "" };
+					b.isPrinted() ? "Y" : "", printedAt == null ? "" : PRINT_TIME_FORMAT.format(printedAt) };
 			IContest contest = bc.getContest();
 			if (contest != null) {
 				ISubmission submission = contest.getSubmissionById(b.getSubmissionId());
@@ -623,12 +580,12 @@ public class BalloonUtility {
 					IProblem problem = contest.getProblemById(submission.getProblemId());
 					String tId = submission.getTeamId();
 					text[2] = getLabelColor(problem);
-					text[3] = tId;
 
 					ITeam team = contest.getTeamById(tId);
 					if (team != null) {
-						text[4] = team.getActualDisplayName();
-						text[5] = getGroupLabel(contest, team);
+						text[BalloonContest.SORT_NAME] = team.getActualDisplayName();
+						text[BalloonContest.SORT_SCHOOL] = BalloonContest.getSchoolName(contest, team);
+						text[BalloonContest.SORT_SEAT] = BalloonContest.getSeatLabel(team);
 					}
 					text[6] = ContestUtil.getTime(submission.getContestTime());
 				}
@@ -644,19 +601,9 @@ public class BalloonUtility {
 		} else
 			sortIncreasing = !sortIncreasing;
 
-		synchronized (balloonTable) {
-			TableColumn c = balloonTable.getColumn(sortColumn);
-			balloonTable.setSortColumn(c);
-			balloonTable.setSortDirection(sortIncreasing ? SWT.DOWN : SWT.UP);
-
-			bc.sort(sortColumn, sortIncreasing);
-
-			Balloon[] bi = bc.getBalloons();
-			TableItem[] items = balloonTable.getItems();
-			int j = 0;
-			for (TableItem ti : items)
-				updateTableItem(ti, bi[j++]);
-		}
+		balloonTable.setSortColumn(balloonTable.getColumn(sortColumn));
+		balloonTable.setSortDirection(sortIncreasing ? SWT.UP : SWT.DOWN);
+		refreshTable();
 	}
 
 	private void createContestInfoUI(final Composite parent) {
@@ -732,11 +679,12 @@ public class BalloonUtility {
 	protected void connectToContest() {
 		boolean[] promptedForLoad = new boolean[] { false };
 
-		runAsync(() -> {
-			balloonTable.setSortColumn(null);
-		});
-
 		IContestListener listener = (contest, e, d) -> {
+			switch (e.getType()) {
+				case CONTEST, STATE, SUBMISSION, JUDGEMENT, JUDGEMENT_TYPE -> runAsync(this::queueEncouragementRefresh);
+				case TEAM, ORGANIZATION -> runAsync(this::queueTableRefresh);
+				default -> { }
+			}
 			if (e instanceof IJudgement) {
 				IJudgement sj = (IJudgement) e;
 				List<String> list = sj.validate(contest);
@@ -863,6 +811,17 @@ public class BalloonUtility {
 		});*/
 	}
 
+	static List<String> parseRoomFilter(String pref) {
+		if (pref == null)
+			return null;
+		if (pref.isEmpty())
+			return new ArrayList<>();
+
+		List<String> rooms = Arrays.stream(pref.split("\\|")).map(BalloonContest::roomNumber)
+				.filter(room -> room != null).distinct().toList();
+		return rooms.isEmpty() ? null : new ArrayList<>(rooms);
+	}
+
 	private void updateFilterPref() {
 		Preferences prefs = getPreferences();
 		if (filter == null) {
@@ -900,20 +859,17 @@ public class BalloonUtility {
 		else if (filter.size() == 1)
 			label = filter.get(0);
 		else if (filter.size() > 1)
-			label = filter.size() + " groups";
+			label = filter.size() + " rooms";
 		filterLink.setText("<a>" + label + "...</a>");
 	}
 
-	private void changeGroup(String name, boolean add) {
+	private void changeRoom(String name, boolean add) {
 		if (!add) {
 			if (filter == null) {
 				filter = new ArrayList<>();
 				IContest contest = bc.getContest();
-				if (contest != null) {
-					for (IGroup g : contest.getGroups()) {
-						filter.add(g.getName());
-					}
-				}
+				if (contest != null)
+					filter.addAll(BalloonContest.getContestRooms(contest));
 			}
 			filter.remove(name);
 		} else {
@@ -932,62 +888,40 @@ public class BalloonUtility {
 		layout.marginWidth = 5;
 		shell.setLayout(layout);
 
-		// add known groups
-		List<String> found = new ArrayList<>();
 		IContest contest = bc.getContest();
-		if (contest != null) {
-			for (IGroup g : contest.getGroups()) {
-				final Button button = new Button(shell, SWT.CHECK);
-				final String name = g.getName();
-				button.setText(name);
-				button.setLayoutData(new GridData(SWT.BEGINNING, SWT.CENTER, true, false, 2, 1));
-				found.add(name);
-
-				if (filter == null || filter.contains(name))
-					button.setSelection(true);
-
-				button.addSelectionListener(new SelectionAdapter() {
-					@Override
-					public void widgetSelected(SelectionEvent event) {
-						changeGroup(name, button.getSelection());
-					}
-				});
-			}
-		}
-
-		// add previously selected groups
-		if (filter != null) {
-			for (final String name : filter) {
-				if (!found.contains(name)) {
-					final Button button = new Button(shell, SWT.CHECK);
-					button.setText(name);
-					button.setLayoutData(new GridData(SWT.BEGINNING, SWT.CENTER, true, false, 2, 1));
-					button.setSelection(true);
-					button.addSelectionListener(new SelectionAdapter() {
-
-						@Override
-						public void widgetSelected(SelectionEvent event) {
-							changeGroup(name, button.getSelection());
-						}
-					});
+		List<String> rooms = contest == null ? List.of() : BalloonContest.getContestRooms(contest);
+		for (String name : rooms) {
+			Button button = new Button(shell, SWT.CHECK);
+			button.setText(name);
+			button.setLayoutData(new GridData(SWT.BEGINNING, SWT.CENTER, true, false, 2, 1));
+			button.setSelection(filter == null || filter.contains(name));
+			button.addSelectionListener(new SelectionAdapter() {
+				@Override
+				public void widgetSelected(SelectionEvent event) {
+					changeRoom(name, button.getSelection());
 				}
-			}
+			});
 		}
 
-		if (shell.getChildren().length == 0) {
+		if (rooms.isEmpty()) {
 			Label label = new Label(shell, SWT.NONE);
-			label.setText("No groups found");
+			label.setText("No numbered rooms found");
 			label.setLayoutData(new GridData(GridData.BEGINNING, GridData.CENTER, true, false, 2, 1));
-		} else {
+		}
+		if (!rooms.isEmpty() || filter != null) {
 			Button none = new Button(shell, SWT.PUSH);
+			none.setEnabled(!rooms.isEmpty());
 			none.setLayoutData(new GridData(GridData.FILL, GridData.CENTER, true, false));
 			none.setText("Select None");
 			none.addSelectionListener(new SelectionAdapter() {
 				@Override
 				public void widgetSelected(SelectionEvent event) {
-					shell.close();
 					filter = new ArrayList<>();
 					updateFilterPref();
+					for (var child : shell.getChildren()) {
+						if (child instanceof Button check && (check.getStyle() & SWT.CHECK) != 0)
+							check.setSelection(false);
+					}
 				}
 			});
 
@@ -1104,17 +1038,17 @@ public class BalloonUtility {
 		final Shell shell = new Shell(display);
 		shell.setText("Balloon Utility");
 		Image image = new Image(display, BalloonUtility.class.getResourceAsStream("/images/balloonIcon.png"));
-		display.asyncExec(() -> {
-			if (!shell.isDisposed())
-				shell.setImage(image);
-		});
+		shell.setImage(image);
 		ErrorHandler.setShell(shell);
 
 		if (contestSource == null) {
 			try {
 				ContestConnectionDialog cfd = new ContestConnectionDialog(shell);
-				if (cfd.open() != 0)
+				if (cfd.open() != 0) {
+					display.dispose();
+					image.dispose();
 					return;
+				}
 
 				contestSource = cfd.getContestSource();
 			} catch (Exception e) {
@@ -1183,14 +1117,49 @@ public class BalloonUtility {
 		return balloonPrefs;
 	}
 
-	protected void refreshTable() {
-		balloonTable.removeAll();
+	private void queueEncouragementRefresh() {
+		if (encouragementButton.getSelection())
+			queueTableRefresh();
+	}
 
+	private void queueTableRefresh() {
+		if (tableRefreshPending)
+			return;
+		tableRefreshPending = true;
+		runAsync(() -> {
+			tableRefreshPending = false;
+			refreshTable();
+		});
+	}
+
+	protected void refreshTable() {
+		Set<Balloon> selected = new HashSet<>();
+		for (TableItem item : balloonTable.getSelection())
+			selected.add((Balloon) item.getData());
+
+		List<Balloon> visible = new ArrayList<>();
+		Predicate<Balloon> encouragement = encouragementButton.getSelection()
+				? BalloonContest.encouragementFilter(bc.getContest(), encouragementLimit.getSelection()) : balloon -> true;
 		for (Balloon b : bc.getBalloons()) {
-			if (isRunFromGroup(b)) {
-				TableItem ti = new TableItem(balloonTable, SWT.NONE);
-				updateTableItem(ti, b);
+			if (isBalloonVisible(b) && encouragement.test(b))
+				visible.add(b);
+		}
+		if (sortColumn >= 0)
+			bc.sort(visible, sortColumn, sortIncreasing);
+
+		List<TableItem> selection = new ArrayList<>();
+		balloonTable.setRedraw(false);
+		try {
+			balloonTable.removeAll();
+			for (Balloon b : visible) {
+				TableItem item = new TableItem(balloonTable, SWT.NONE);
+				updateTableItem(item, b);
+				if (selected.contains(b))
+					selection.add(item);
 			}
+			balloonTable.setSelection(selection.toArray(TableItem[]::new));
+		} finally {
+			balloonTable.setRedraw(true);
 		}
 		updateSelectionLabel();
 	}
@@ -1364,14 +1333,14 @@ public class BalloonUtility {
 		submenu = new Menu(shell, SWT.DROP_DOWN);
 		prefMenu.setMenu(submenu);
 
-		final MenuItem deliveryMenu = new MenuItem(submenu, SWT.PUSH);
-		deliveryMenu.setText("&Delivery Instructions...");
+		final MenuItem messagesMenu = new MenuItem(submenu, SWT.PUSH);
+		messagesMenu.setText("&First Balloon Messages...");
 
-		deliveryMenu.addSelectionListener(new SelectionAdapter() {
+		messagesMenu.addSelectionListener(new SelectionAdapter() {
 			@Override
 			public void widgetSelected(SelectionEvent event) {
 				try {
-					DeliveryInstructionDialog dialog = new DeliveryInstructionDialog(shell, messages.clone());
+					FirstBalloonMessageDialog dialog = new FirstBalloonMessageDialog(shell, messages.clone());
 					if (dialog.open() == 0) {
 						messages = dialog.getMessages();
 						try {
@@ -1379,11 +1348,11 @@ public class BalloonUtility {
 									+ PREF_MESSAGES_SEPARATOR + messages[2] + PREF_MESSAGES_SEPARATOR + messages[3]);
 							prefs.sync();
 						} catch (Exception e) {
-							ErrorHandler.error("Error saving delivery preferences", e);
+							ErrorHandler.error("Error saving balloon message preferences", e);
 						}
 					}
 				} catch (Exception e) {
-					ErrorHandler.error("Error opening delivery instruction dialog", e);
+					ErrorHandler.error("Error opening balloon message preferences", e);
 				}
 			}
 		});

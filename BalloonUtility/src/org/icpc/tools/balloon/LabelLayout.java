@@ -54,15 +54,21 @@ public final class LabelLayout {
 
     public Map<String, String> fields(String region, String seat, String name, String problem, String color) {
         if (region == null || region.isBlank() || region.equals("<unknown>"))
-            throw new IllegalArgumentException("Missing team group/region in Contest API");
-        if (seat == null || seat.isBlank()) throw new IllegalArgumentException("Missing team label in Contest API");
+            throw new IllegalArgumentException("Missing room in label sample");
+        if (seat == null || seat.isBlank()) throw new IllegalArgumentException("Missing seat in label sample");
+        return locationFields(region + "-" + seat, region, seat, name, problem, color);
+    }
+
+    Map<String, String> locationFields(String location, String room, String seat, String name, String problem, String color) {
+        if (location == null || location.isBlank()) throw new IllegalArgumentException("Missing team Location in Contest API");
         if (name == null || name.isBlank()) throw new IllegalArgumentException("Missing team display name in Contest API");
-        return Map.of("room", region, "region", region, "seat", seat, "name", name, "problem", problem,
+        return Map.of("location", location, "room", room, "region", room, "seat", seat, "name", name, "problem", problem,
                 "color", properties.getProperty("color." + color.toLowerCase(Locale.ROOT), color));
     }
 
     public static Map<String, String> sample() {
-        return Map.of("room", "508", "region", "508", "seat", "34", "name", "吴秋实", "problem", "A", "color", "红");
+        return Map.of("location", "508-34", "room", "508", "region", "508", "seat", "34",
+                "name", "吴秋实", "problem", "A", "color", "红");
     }
 
     public BufferedImage render(Map<String, String> fields, int dpi) throws Exception {

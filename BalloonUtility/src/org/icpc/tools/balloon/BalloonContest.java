@@ -1,32 +1,47 @@
 package org.icpc.tools.balloon;
 
+import java.math.BigInteger;
 import java.text.Collator;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.function.Predicate;
+import java.util.function.ToLongFunction;
+import java.util.regex.Pattern;
 
-import org.icpc.tools.contest.Trace;
 import org.icpc.tools.contest.model.IContest;
-import org.icpc.tools.contest.model.IGroup;
+import org.icpc.tools.contest.model.IOrganization;
 import org.icpc.tools.contest.model.IProblem;
+import org.icpc.tools.contest.model.IState;
 import org.icpc.tools.contest.model.ISubmission;
 import org.icpc.tools.contest.model.ITeam;
 
 public class BalloonContest {
 	private static final Collator collator = Collator.getInstance(Locale.US);
+	private static final Pattern NUMERIC_ID = Pattern.compile("[0-9]+");
+	private static final Pattern ROOM_NAME = Pattern.compile("[Rr]?([0-9]+)");
+	private static final Pattern SEAT_CODE = Pattern.compile("[Rr]?([0-9]+)-([0-9]+)");
 
 	// these need to match the columns from BalloonUtility
 	public static final int SORT_ID = 0;
 	public static final int SORT_SUBMISSION_ID = 1;
 	public static final int SORT_PROBLEM = 2;
-	public static final int SORT_TEAM_ID = 3;
-	public static final int SORT_TEAM = 4;
-	public static final int SORT_GROUP = 5;
+	public static final int SORT_NAME = 3;
+	public static final int SORT_SCHOOL = 4;
+	public static final int SORT_SEAT = 5;
 	public static final int SORT_TIME = 6;
 	public static final int SORT_STATUS = 7;
 	public static final int SORT_PRINTED = 8;
-	public static final int SORT_DELIVERED = 9;
+	public static final int SORT_PRINT_TIME = 9;
 
 	public static final byte YES = 0;
 	public static final byte NO = 1;
@@ -46,19 +61,6 @@ public class BalloonContest {
 		return null;
 	}
 
-	private static boolean groupsMatch(String[] groupIds1, String[] groupIds2) {
-		if (groupIds1 == null || groupIds2 == null)
-			return false;
-
-		for (String id1 : groupIds1) {
-			for (String id2 : groupIds2) {
-				if (id1 != null && id1.equals(id2))
-					return true;
-			}
-		}
-		return false;
-	}
-
 	public synchronized byte[] getFlags(Balloon b) {
 		ISubmission submission = contest.getSubmissionById(b.getSubmissionId());
 		if (submission == null)
@@ -69,10 +71,10 @@ public class BalloonContest {
 		ITeam team = contest.getTeamById(tId);
 		if (team == null)
 			return new byte[] { NO, NO, NO, NO };
-		String[] groupIds = team.getGroupIds();
+		String room = getRoom(team);
 
-		// first in contest, first in group, first for problem, first for team
-		byte[] flags = new byte[] { YES, YES, YES, YES };
+		// first in contest, first in room, first for problem, first for team
+		byte[] flags = new byte[] { YES, room == null ? NO : YES, YES, YES };
 
 		ISubmission[] submissions = contest.getSubmissions();
 		for (ISubmission s : submissions) {
@@ -80,13 +82,12 @@ public class BalloonContest {
 				ITeam team2 = contest.getTeamById(s.getTeamId());
 				if (team2 != null && contest.isTeamHidden(team2))
 					continue;
+				boolean sameRoom = room != null && room.equals(getRoom(team2));
 
 				if (!contest.isJudged(s)) {
 					if (flags[0] == YES)
 						flags[0] = UNKNOWN;
-					ITeam st = contest.getTeamById(s.getTeamId());
-					if (flags[1] == YES && contest.getTeamById(s.getTeamId()) != null
-							&& groupsMatch(groupIds, st.getGroupIds()))
+					if (flags[1] == YES && sameRoom)
 						flags[1] = UNKNOWN;
 					if (flags[2] == YES && s.getProblemId().equals(pId))
 						flags[2] = UNKNOWN;
@@ -95,8 +96,7 @@ public class BalloonContest {
 				}
 				if (contest.isSolved(s)) {
 					flags[0] = NO;
-					ITeam st = contest.getTeamById(s.getTeamId());
-					if (contest.getTeamById(s.getTeamId()) != null && groupsMatch(groupIds, st.getGroupIds()))
+					if (sameRoom)
 						flags[1] = NO;
 					if (s.getProblemId().equals(pId))
 						flags[2] = NO;
@@ -179,140 +179,166 @@ public class BalloonContest {
 		}
 	}
 
-	private static String getGroupLabel(IContest contest, ITeam team) {
-		IGroup[] groups = contest.getGroupsByIds(team.getGroupIds());
-		if (groups == null || groups.length == 0)
-			return "";
-
-		String groupName = "";
-		boolean first = true;
-		for (IGroup g : groups) {
-			if (!first)
-				groupName += ", ";
-			groupName += g.getName();
-			first = false;
-		}
-		return groupName;
+	record Seat(String room, String number) {
 	}
 
-	public synchronized void sort(final int col, boolean increasing) {
-		int in = 1;
-		if (increasing)
-			in = -1;
-		final int inc = in;
-		Comparator<Balloon> c = new Comparator<Balloon>() {
-			@Override
-			public int compare(Balloon b1, Balloon b2) {
-				if (col == SORT_ID) {
-					if (b1.getId() > b2.getId())
-						return inc;
-					if (b1.getId() < b2.getId())
-						return -inc;
-					return 0;
-				} else if (col == SORT_SUBMISSION_ID) {
-					return b1.getSubmissionId().compareTo(b2.getSubmissionId());
-				} else if (col == SORT_PROBLEM) {
-					ISubmission s1 = contest.getSubmissionById(b1.getSubmissionId());
-					ISubmission s2 = contest.getSubmissionById(b2.getSubmissionId());
-					if (s1 == null || s2 == null)
-						return 0;
+	static Seat parseSeat(String text) {
+		if (text == null)
+			return null;
+		var match = SEAT_CODE.matcher(text.strip());
+		return match.matches() ? new Seat(match.group(1), match.group(2)) : null;
+	}
 
-					IProblem p1 = contest.getProblemById(s1.getProblemId());
-					IProblem p2 = contest.getProblemById(s2.getProblemId());
-					if (p1 == null || p2 == null)
-						return 0;
+	static String roomNumber(String name) {
+		if (name == null)
+			return null;
+		var match = ROOM_NAME.matcher(name.strip());
+		return match.matches() ? match.group(1) : null;
+	}
 
-					return p1.getId().compareTo(p2.getId()) * inc;
-				} else if (col == SORT_TEAM_ID) {
-					ISubmission s1 = contest.getSubmissionById(b1.getSubmissionId());
-					ISubmission s2 = contest.getSubmissionById(b2.getSubmissionId());
-					if (s1 == null || s2 == null)
-						return 0;
+	static List<String> getContestRooms(IContest contest) {
+		return Arrays.stream(contest.getTeams()).map(BalloonContest::getRoom).filter(Objects::nonNull).distinct()
+				.sorted(BalloonContest::compareIdentifiers).toList();
+	}
 
-					try {
-						Integer in1 = Integer.parseInt(s1.getTeamId());
-						Integer in2 = Integer.parseInt(s2.getTeamId());
-						return in1.compareTo(in2) * inc;
-					} catch (Exception e) {
-						// ignore
-					}
-					return s1.getTeamId().compareTo(s2.getTeamId()) * inc;
-				} else if (col == SORT_TEAM) {
-					ISubmission s1 = contest.getSubmissionById(b1.getSubmissionId());
-					ISubmission s2 = contest.getSubmissionById(b2.getSubmissionId());
-					if (s1 == null || s2 == null)
-						return 0;
+	static String getRoom(ITeam team) {
+		Seat seat = team == null ? null : parseSeat(team.getLocationDescription());
+		return seat == null ? null : seat.room();
+	}
 
-					ITeam t1 = contest.getTeamById(s1.getTeamId());
-					ITeam t2 = contest.getTeamById(s2.getTeamId());
-					if (t1 == null || t2 == null)
-						return 0;
+	static String getSeatLabel(ITeam team) {
+		String location = team.getLocationDescription();
+		return location == null ? "" : location;
+	}
 
-					String n1 = t1.getActualDisplayName();
-					String n2 = t2.getActualDisplayName();
-					return collator.compare(n1, n2) * inc;
-				} else if (col == SORT_GROUP) {
-					ISubmission s1 = contest.getSubmissionById(b1.getSubmissionId());
-					ISubmission s2 = contest.getSubmissionById(b2.getSubmissionId());
-					if (s1 == null || s2 == null)
-						return 0;
+	static String getSchoolName(IContest contest, ITeam team) {
+		String organizationId = team.getOrganizationId();
+		IOrganization school = organizationId == null ? null : contest.getOrganizationById(organizationId);
+		return school == null ? "" : school.getActualFormalName();
+	}
 
-					ITeam t1 = contest.getTeamById(s1.getTeamId());
-					ITeam t2 = contest.getTeamById(s2.getTeamId());
-					if (t1 == null || t2 == null)
-						return 0;
+	private static int compareSeats(String first, String second) {
+		Seat a = parseSeat(first);
+		Seat b = parseSeat(second);
+		if (a == null || b == null)
+			return a == b ? compareIdentifiers(first, second) : a == null ? 1 : -1;
+		int roomOrder = compareIdentifiers(a.room(), b.room());
+		return roomOrder == 0 ? compareIdentifiers(a.number(), b.number()) : roomOrder;
+	}
 
-					String g1 = getGroupLabel(contest, t1);
-					String g2 = getGroupLabel(contest, t2);
-					if (g1 == null || g2 == null)
-						return 0;
+	static Predicate<Balloon> encouragementFilter(IContest contest, int limit) {
+		if (contest == null)
+			return balloon -> true;
 
-					return collator.compare(g1, g2) * inc;
-				} else if (col == SORT_TIME) {
-					ISubmission s1 = contest.getSubmissionById(b1.getSubmissionId());
-					ISubmission s2 = contest.getSubmissionById(b2.getSubmissionId());
-					if (s1 == null || s2 == null)
-						return 0;
+		IState state = contest.getState();
+		Long start = contest.getStartTime();
+		if (start == null && state != null)
+			start = state.getStarted();
+		Long freeze = state == null ? null : state.getFrozen();
+		Long freezeDuration = contest.getFreezeDuration();
+		Long relativeFreeze = freezeDuration == null ? null : contest.getDuration() - freezeDuration;
+		if (freeze == null || (start != null && freeze < start))
+			freeze = start == null || relativeFreeze == null ? null : start + relativeFreeze;
+		if (freeze == null && relativeFreeze == null)
+			return balloon -> true;
 
-					long t1 = s1.getContestTime();
-					long t2 = s2.getContestTime();
-					if (t1 > t2)
-						return inc;
-					if (t1 < t2)
-						return -inc;
-					return 0;
-				} else if (col == SORT_STATUS) {
-					return b1.getStatus().compareTo(b2.getStatus()) * inc;
-				} else if (col == SORT_PRINTED) {
-					if (b1.isPrinted() && !b2.isPrinted())
-						return inc;
-					if (!b1.isPrinted() && b2.isPrinted())
-						return -inc;
-				} else if (col == SORT_DELIVERED) {
-					if (b1.isDelivered() && !b2.isDelivered())
-						return inc;
-					if (!b1.isDelivered() && b2.isDelivered())
-						return -inc;
-					return 0;
-				}
-				return 0;
-			}
+		final Long contestStart = start;
+		final boolean useWallClock = freeze != null;
+		final long cutoff = useWallClock ? freeze : relativeFreeze;
+		ToLongFunction<ISubmission> submissionTime = s -> {
+			if (!useWallClock)
+				return s.getContestTime();
+			if (s.getTime() != Long.MIN_VALUE)
+				return s.getTime();
+			return contestStart == null || s.getContestTime() == Long.MIN_VALUE
+					? Long.MIN_VALUE : contestStart + s.getContestTime();
 		};
 
-		try {
-			int size = balloons.size();
-			for (int i = 0; i < size - 1; i++) {
-				for (int j = i + 1; j < size; j++) {
-					Balloon b1 = balloons.get(i);
-					Balloon b2 = balloons.get(j);
-					if (c.compare(b1, b2) < 0) {
-						balloons.set(i, b2);
-						balloons.set(j, b1);
-					}
-				}
-			}
-		} catch (Exception e) {
-			Trace.trace(Trace.ERROR, "Error sorting column " + col, e);
+		// Count each team's first accepted submission per problem, regardless of printing or other filters.
+		Map<String, Set<String>> solved = new HashMap<>();
+		Map<String, Set<String>> eligible = new HashMap<>();
+		Arrays.stream(contest.getSubmissions())
+				.filter(s -> submissionTime.applyAsLong(s) != Long.MIN_VALUE && contest.isSolved(s))
+				.sorted(Comparator.comparingLong(submissionTime)
+						.thenComparing(ISubmission::getId, BalloonContest::compareIdentifiers))
+				.forEach(s -> {
+					Set<String> problems = solved.computeIfAbsent(s.getTeamId(), id -> new HashSet<>());
+					if (problems.add(s.getProblemId())
+							&& (submissionTime.applyAsLong(s) < cutoff || problems.size() <= limit))
+						eligible.computeIfAbsent(s.getTeamId(), id -> new HashSet<>()).add(s.getProblemId());
+				});
+
+		return balloon -> {
+			ISubmission s = contest.getSubmissionById(balloon.getSubmissionId());
+			if (s == null)
+				return false;
+			long time = submissionTime.applyAsLong(s);
+			return (time != Long.MIN_VALUE && time < cutoff)
+					|| eligible.getOrDefault(s.getTeamId(), Set.of()).contains(s.getProblemId());
+		};
+	}
+
+	public synchronized void sort(int column, boolean increasing) {
+		sort(balloons, column, increasing);
+	}
+
+	synchronized void sort(List<Balloon> rows, int column, boolean increasing) {
+		switch (column) {
+			case SORT_ID -> sortBy(rows, Balloon::getId, Comparator.naturalOrder(), increasing);
+			case SORT_SUBMISSION_ID -> sortBy(rows, Balloon::getSubmissionId, BalloonContest::compareIdentifiers, increasing);
+			case SORT_PROBLEM -> sortBy(rows, b -> {
+				ISubmission submission = getSubmission(b);
+				IProblem problem = submission == null ? null : contest.getProblemById(submission.getProblemId());
+				return problem == null ? null : problem.getLabel();
+			}, BalloonContest::compareIdentifiers, increasing);
+			case SORT_NAME -> sortBy(rows, b -> {
+				ITeam team = getTeam(b);
+				return team == null ? null : team.getActualDisplayName();
+			}, collator::compare, increasing);
+			case SORT_SCHOOL -> sortBy(rows, b -> {
+				ITeam team = getTeam(b);
+				return team == null ? null : getSchoolName(contest, team);
+			}, collator::compare, increasing);
+			case SORT_SEAT -> sortBy(rows, b -> {
+				ITeam team = getTeam(b);
+				return team == null ? null : getSeatLabel(team);
+			}, BalloonContest::compareSeats, increasing);
+			case SORT_TIME -> sortBy(rows, b -> {
+				ISubmission submission = getSubmission(b);
+				return submission == null ? null : submission.getContestTime();
+			}, Comparator.<Long>naturalOrder(), increasing);
+			case SORT_STATUS -> sortBy(rows, Balloon::getStatus, Comparator.naturalOrder(), increasing);
+			case SORT_PRINTED -> sortBy(rows, Balloon::isPrinted, Comparator.naturalOrder(), increasing);
+			case SORT_PRINT_TIME -> sortBy(rows, Balloon::getPrintedAt, Comparator.naturalOrder(), increasing);
 		}
+	}
+
+	private ISubmission getSubmission(Balloon balloon) {
+		return contest == null ? null : contest.getSubmissionById(balloon.getSubmissionId());
+	}
+
+	private ITeam getTeam(Balloon balloon) {
+		ISubmission submission = getSubmission(balloon);
+		return submission == null ? null : contest.getTeamById(submission.getTeamId());
+	}
+
+	private static int compareIdentifiers(String first, String second) {
+		boolean firstNumeric = NUMERIC_ID.matcher(first).matches();
+		boolean secondNumeric = NUMERIC_ID.matcher(second).matches();
+		if (firstNumeric && secondNumeric)
+			return new BigInteger(first).compareTo(new BigInteger(second));
+		if (firstNumeric != secondNumeric)
+			return firstNumeric ? -1 : 1;
+		return first.compareTo(second);
+	}
+
+	private static <T> void sortBy(List<Balloon> rows, Function<Balloon, T> key,
+			Comparator<? super T> order, boolean increasing) {
+		Map<Balloon, T> values = new IdentityHashMap<>();
+		for (Balloon balloon : rows)
+			values.put(balloon, key.apply(balloon));
+		Comparator<? super T> direction = increasing ? order : order.reversed();
+		rows.sort(Comparator.comparing((Balloon b) -> values.get(b), Comparator.nullsLast(direction))
+				.thenComparingInt(Balloon::getId));
 	}
 }

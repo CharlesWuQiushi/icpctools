@@ -17,6 +17,13 @@ public interface ITeam extends IContestObject, IPosition {
 	String getLabel();
 
 	/**
+	 * The human-readable seat or location, if supplied by the contest system.
+	 */
+	default String getLocationDescription() {
+		return null;
+	}
+
+	/**
 	 * The name of the team.
 	 *
 	 * @return the name

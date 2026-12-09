@@ -15,12 +15,12 @@ import org.eclipse.swt.widgets.Label;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.swt.widgets.Text;
 
-public class DeliveryInstructionDialog extends Dialog {
+public class FirstBalloonMessageDialog extends Dialog {
 	protected String[] messages;
 
 	protected int rc;
 
-	public DeliveryInstructionDialog(Shell parent, String[] messages) {
+	public FirstBalloonMessageDialog(Shell parent, String[] messages) {
 		super(parent);
 
 		this.messages = messages;
@@ -29,7 +29,7 @@ public class DeliveryInstructionDialog extends Dialog {
 	public int open() {
 		Shell parent = getParent();
 		Shell s = new Shell(parent, SWT.DIALOG_TRIM | SWT.APPLICATION_MODAL | SWT.RESIZE);
-		s.setText("Delivery Instructions");
+		s.setText("First Balloon Messages");
 		s.setImage(parent.getImage());
 		createUI(s);
 
@@ -56,7 +56,7 @@ public class DeliveryInstructionDialog extends Dialog {
 		comp.setLayout(layout);
 
 		Label label = new Label(comp, SWT.NONE);
-		label.setText("Configure delivery instructions for notable balloons.");
+		label.setText("Configure the messages printed for first balloons.");
 		GridData data = new GridData(SWT.BEGINNING, SWT.CENTER, false, false);
 		data.horizontalSpan = 3;
 		label.setLayoutData(data);
@@ -85,7 +85,7 @@ public class DeliveryInstructionDialog extends Dialog {
 
 		// group
 		label = new Label(comp, SWT.NONE);
-		label.setText("First solution for &group:");
+		label.setText("First solution for &room:");
 		data = new GridData(SWT.BEGINNING, SWT.CENTER, false, false);
 		data.horizontalSpan = 3;
 		label.setLayoutData(data);
@@ -197,7 +197,7 @@ public class DeliveryInstructionDialog extends Dialog {
 					rc = 0;
 					save.getShell().dispose();
 				} catch (Exception e) {
-					ErrorHandler.error("Error closing delivery instruction dialog", e);
+					ErrorHandler.error("Error closing balloon message dialog", e);
 				}
 			}
 		});
@@ -214,7 +214,7 @@ public class DeliveryInstructionDialog extends Dialog {
 					rc = 2;
 					cancel.getShell().dispose();
 				} catch (Exception e) {
-					ErrorHandler.error("Error closing delivery instruction dialog", e);
+					ErrorHandler.error("Error closing balloon message dialog", e);
 				}
 			}
 		});
