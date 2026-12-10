@@ -2,9 +2,11 @@ package org.icpc.tools.balloon;
 
 import java.nio.file.*;
 import java.nio.charset.StandardCharsets;
+import java.awt.Color;
 import java.awt.image.BufferedImage;
 import java.awt.print.PrinterJob;
 import java.util.*;
+import java.io.IOException;
 import javax.imageio.ImageIO;
 import org.icpc.tools.contest.model.internal.Contest;
 import org.icpc.tools.contest.model.internal.Team;
@@ -81,6 +83,33 @@ public class LabelLayoutTest {
                 + "element.logo.width.mm=8\nelement.logo.height.mm=16\nelement.logo.rotation=90\n");
         BufferedImage rotated = new LabelLayout(test.resolve("image.properties")).render(fields,203);
         check((rotated.getRGB(110,80)&0xffffff)==0 && (rotated.getRGB(160,130)&0xffffff)!=0, "Image rotates 90 degrees");
-        System.out.println("PASS: layout, Unicode, API fields, Contest API fixture, image rotation, paper and printer guards");
+        Path imageConfig = test.resolve("brand.properties");
+        Files.writeString(imageConfig, config + "\nelements=brand\nelement.brand.file=white.png\n");
+        BufferedImage white = new BufferedImage(8, 16, BufferedImage.TYPE_INT_RGB);
+        var graphics = white.createGraphics();
+        graphics.setColor(Color.WHITE);
+        graphics.fillRect(0, 0, 8, 16);
+        graphics.dispose();
+        ImageIO.write(white, "png", test.resolve("white.png").toFile());
+        Path chosenImage = test.resolve("自定义图片.jpg");
+        ImageIO.write(logo, "jpeg", chosenImage.toFile());
+        Path override = LabelLayout.logoOverride(imageConfig);
+        LabelLayout brand = new LabelLayout(imageConfig);
+        check(brand.render(fields, 203).getRGB(160, 104) == Color.WHITE.getRGB(), "Use configured brand by default");
+        LabelLayout.saveCustomLogo(chosenImage, override);
+        Files.delete(chosenImage);
+        check(brand.render(fields, 203).getRGB(160, 104) == Color.BLACK.getRGB(), "Print the locally saved image");
+        try {
+            LabelLayout.saveCustomLogo(imageConfig, override);
+            throw new AssertionError("Reject invalid images");
+        } catch (IOException expected) {
+            check(brand.render(fields, 203).getRGB(160, 104) == Color.BLACK.getRGB(), "Keep the previous image on error");
+        }
+        LabelLayout.saveCustomLogo(test.resolve("white.png"), override);
+        check(brand.render(fields, 203).getRGB(160, 104) == Color.WHITE.getRGB(), "Replace the saved image");
+        LabelLayout.saveCustomLogo(test.resolve("logo.png"), override);
+        Files.delete(override);
+        check(brand.render(fields, 203).getRGB(160, 104) == Color.WHITE.getRGB(), "Reset to the configured brand");
+        System.out.println("PASS: layout, Unicode, API fields, Contest API fixture, custom images, paper and printer guards");
     }
 }

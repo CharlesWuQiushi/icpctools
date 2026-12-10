@@ -43,6 +43,12 @@
 
 `local.properties`、本地 assets、日志和下载的驱动/release 已加入 Git 忽略规则，不会随源码推送。不要把 DOMjudge 密码或正式名单写入已跟踪文件。
 
+## 更换小票图片
+
+用 `run-custom.bat` 启动后，选择 **Print → Choose Label Image…**，打开 PNG 或 JPEG 图片。程序会把图片保存到本机的 `custom-label/assets/label-logo.png`，并在下一次预览、样张、正式打印和压测时使用。可用 **Print → Preview Sample Balloon** 查看效果。
+
+**Print → Reset Label Image** 会恢复版式配置的图片。默认图片是 `custom-label/logo.png`，由 `layout.properties` 的 `element.brand.file` 指定。自定义图片沿用原来的位置和旋转角度，等比例放进原图片区域。热敏标签会以黑白输出。
+
 ## 修改版式
 
 修改 `layout.properties`；每次预览或打印都会重新加载，不需要重新编译。`local.properties` 的同名设置优先。

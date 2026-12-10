@@ -14,12 +14,14 @@ import javax.print.PrintService;
 public final class LabelLayout {
     private final Properties properties = new Properties();
     private final Path base;
+    private final Path brandOverride;
     private final Font font;
     public final double width, height;
     private static final double PT = 72.0 / 25.4;
 
     public LabelLayout(Path file) throws Exception {
         base = file.toAbsolutePath().getParent();
+        brandOverride = logoOverride(file);
         try (Reader in = Files.newBufferedReader(file, StandardCharsets.UTF_8)) { properties.load(in); }
         Path local = base.resolve("local.properties");
         if (Files.exists(local)) {
@@ -41,8 +43,41 @@ public final class LabelLayout {
     }
 
     public static LabelLayout configured() throws Exception {
+        Path path = configuredPath();
+        return path == null ? null : new LabelLayout(path);
+    }
+
+    static Path configuredPath() {
         String path = System.getProperty("balloon.layout");
-        return path == null || path.isBlank() ? null : new LabelLayout(Path.of(path));
+        return path == null || path.isBlank() ? null : Path.of(path).toAbsolutePath();
+    }
+
+    static Path logoOverride(Path layoutFile) {
+        return layoutFile.toAbsolutePath().resolveSibling("assets").resolve("label-logo.png");
+    }
+
+    static void saveCustomLogo(Path source, Path target) throws IOException {
+        BufferedImage image = readImage(source);
+        Files.createDirectories(target.getParent());
+        Path temporary = Files.createTempFile(target.getParent(), "label-logo-", ".png");
+        try {
+            if (!ImageIO.write(image, "png", temporary.toFile()))
+                throw new IOException("Could not save the label image as PNG");
+            try {
+                Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(temporary);
+        }
+    }
+
+    private static BufferedImage readImage(Path file) throws IOException {
+        BufferedImage image = ImageIO.read(file.toFile());
+        if (image == null)
+            throw new IOException("Unsupported image: " + file.getFileName());
+        return image;
     }
 
     private Path resolve(String path) { return base.resolve(path).normalize(); }
@@ -98,8 +133,9 @@ public final class LabelLayout {
                         throw new IllegalArgumentException("Element outside label: " + id);
                     String type = properties.getProperty(prefix + "type", "text");
                     if (type.equals("image")) {
-                        BufferedImage icon = ImageIO.read(resolve(properties.getProperty(prefix + "file")).toFile());
-                        if (icon == null) throw new IOException("Unsupported image: " + id);
+                        Path imageFile = id.equals("brand") && Files.exists(brandOverride)
+                                ? brandOverride : resolve(properties.getProperty(prefix + "file"));
+                        BufferedImage icon = readImage(imageFile);
                         double scale = Math.min(w / icon.getWidth(), h / icon.getHeight());
                         e.translate(-icon.getWidth()*scale/2, -icon.getHeight()*scale/2);
                         e.scale(scale, scale); e.drawImage(icon, 0, 0, null);

@@ -6,6 +6,8 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.text.NumberFormat;
 import java.text.SimpleDateFormat;
 import java.time.Instant;
@@ -43,6 +45,7 @@ import org.eclipse.swt.printing.PrinterData;
 import org.eclipse.swt.widgets.Button;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Display;
+import org.eclipse.swt.widgets.FileDialog;
 import org.eclipse.swt.widgets.Group;
 import org.eclipse.swt.widgets.Label;
 import org.eclipse.swt.widgets.Link;
@@ -1164,6 +1167,38 @@ public class BalloonUtility {
 		updateSelectionLabel();
 	}
 
+	private static void addLabelImageMenu(Shell shell, Menu printMenu, Path layoutFile) {
+		Path customLogo = LabelLayout.logoOverride(layoutFile);
+		MenuItem chooseImage = new MenuItem(printMenu, SWT.PUSH);
+		chooseImage.setText("Choose Label &Image...");
+		MenuItem resetImage = new MenuItem(printMenu, SWT.PUSH);
+		resetImage.setText("Reset Label Image");
+		printMenu.addListener(SWT.Show, event -> resetImage.setEnabled(Files.exists(customLogo)));
+
+		chooseImage.addListener(SWT.Selection, event -> {
+			FileDialog dialog = new FileDialog(shell, SWT.OPEN);
+			dialog.setText("Choose Label Image");
+			dialog.setFilterNames(new String[] { "Image files (PNG, JPEG)" });
+			dialog.setFilterExtensions(new String[] { "*.png;*.jpg;*.jpeg" });
+			String selected = dialog.open();
+			if (selected == null)
+				return;
+			try {
+				LabelLayout.saveCustomLogo(Path.of(selected), customLogo);
+			} catch (IOException e) {
+				ErrorHandler.error("Could not set the label image", e);
+			}
+		});
+
+		resetImage.addListener(SWT.Selection, event -> {
+			try {
+				Files.deleteIfExists(customLogo);
+			} catch (IOException e) {
+				ErrorHandler.error("Could not reset the label image", e);
+			}
+		});
+	}
+
 	private void createMenu(final Shell shell) {
 		Menu m = new Menu(shell, SWT.BAR);
 		shell.setMenuBar(m);
@@ -1176,6 +1211,9 @@ public class BalloonUtility {
 
 		MenuItem configurePrint = new MenuItem(submenu, SWT.PUSH);
 		configurePrint.setText("&Configure Printer...");
+		Path layoutFile = LabelLayout.configuredPath();
+		if (layoutFile != null)
+			addLabelImageMenu(shell, submenu, layoutFile);
 
 		MenuItem separator = new MenuItem(submenu, SWT.SEPARATOR);
 		separator.setData(null);
